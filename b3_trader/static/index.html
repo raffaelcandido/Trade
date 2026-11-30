@@ -346,19 +346,22 @@
             <span>Aguardando leitura do pregão...</span>
           </div>
 
+          <input type="hidden" id="sideSelect" value="buy" />
           <div class="form-grid">
             <div class="field">
-              <label>Lado</label>
-              <select id="sideSelect">
-                <option value="buy">COMPRA (Long)</option>
-                <option value="sell">VENDA (Short)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Preço de Entrada</label>
+              <label>Preço Atual (Mercado)</label>
               <input type="number" step="0.5" id="entryInput" />
             </div>
             <div class="field">
+              <label>Alvo (Retorno:Risco)</label>
+              <select id="targetSelect">
+                <option value="2R">2R (2 para 1)</option>
+                <option value="2.5R">2.5R (2.5 para 1)</option>
+                <option value="3R">3R (3 para 1)</option>
+                <option value="1R">1R (testar trava 2:1)</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column: 1 / -1;">
               <label>Regra do Stop</label>
               <select id="stopSelect">
                 <option value="auto_atr" selected>Dinâmico (ATR automático)</option>
@@ -368,15 +371,6 @@
                 <option value="points:300">300 pontos (testar trava)</option>
                 <option value="points:8">8 pontos (WDO/DOL)</option>
                 <option value="pct:1.5">1.5% (Ações)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Alvo (Retorno:Risco)</label>
-              <select id="targetSelect">
-                <option value="2R">2R (2 para 1)</option>
-                <option value="2.5R">2.5R (2.5 para 1)</option>
-                <option value="3R">3R (3 para 1)</option>
-                <option value="1R">1R (testar trava 2:1)</option>
               </select>
             </div>
           </div>
@@ -392,10 +386,11 @@
 
           <div id="verdictBox" class="verdict-box verdict-pass">Calculando risco...</div>
 
-          <div style="display:flex; gap:8px;">
-            <button id="btnSendOrder" class="btn-green" style="flex:1;" disabled>Enviar Ordem (com confirmação)</button>
-            <button id="btnFlatten" class="btn-red">Zerar Posição</button>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+            <button id="btnBuyMarket" class="btn-green" style="padding:11px 10px; font-size:0.92rem;">COMPRA A MERCADO</button>
+            <button id="btnSellMarket" class="btn-red" style="padding:11px 10px; font-size:0.92rem;">VENDA A MERCADO</button>
           </div>
+          <button id="btnFlatten" style="width:100%; background:#1f2937; border-color:#374151; color:#f9fafb;">Zerar Posição Aberta</button>
         </div>
 
         <div class="card">
@@ -444,6 +439,8 @@
         <div class="field"><label>Mínimo Retorno:Risco (R)</label><input type="number" id="cfgMinRR" step="0.5" /></div>
         <div class="field"><label>Máx. Trades por Dia</label><input type="number" id="cfgMaxTrades" step="1" /></div>
         <div class="field"><label>Teto Contratos WINFUT</label><input type="number" id="cfgMaxWin" step="1" /></div>
+        <div class="field"><label>Robô Início (BRT)</label><input type="text" id="cfgWinStart" placeholder="09:15" /></div>
+        <div class="field"><label>Robô Fim (BRT)</label><input type="text" id="cfgWinEnd" placeholder="12:30" /></div>
       </div>
       <div class="modal-actions">
         <button id="btnCloseConfig">Cancelar</button>
@@ -616,7 +613,8 @@
       if (!data.ok) {
         document.getElementById("verdictBox").className = "verdict-box verdict-block";
         document.getElementById("verdictBox").textContent = "Erro: " + data.error;
-        document.getElementById("btnSendOrder").disabled = true;
+        document.getElementById("btnBuyMarket").disabled = true;
+        document.getElementById("btnSellMarket").disabled = true;
         return;
       }
 
@@ -628,7 +626,9 @@
       document.getElementById("sumTarget").textContent = `${currentPlan.target_price} (${currentPlan.reward_pts} pts | ${currentPlan.rr}R)`;
 
       const vbox = document.getElementById("verdictBox");
-      const sendBtn = document.getElementById("btnSendOrder");
+      const buyBtn = document.getElementById("btnBuyMarket");
+      const sellBtn = document.getElementById("btnSellMarket");
+      const setBtns = (dis) => { buyBtn.disabled = dis; sellBtn.disabled = dis; };
 
       if (b.status !== "sized") {
         currentOrder = null;
@@ -638,7 +638,7 @@
         document.getElementById("sumMargin").textContent = "--";
         vbox.className = "verdict-box verdict-block";
         vbox.innerHTML = `<strong>[RECUSADO]</strong> ${b.reason}`;
-        sendBtn.disabled = true;
+        setBtns(true);
       } else {
         currentOrder = b.orders[0];
         const unit = currentOrder.asset_class === "future" ? "contrato(s)" : "ação(ões)";
@@ -649,13 +649,13 @@
 
         if (currentVerdict && currentVerdict.verdict === "PASS") {
           vbox.className = "verdict-box verdict-pass";
-          vbox.innerHTML = `<strong>[PASS]</strong> Ordem aprovada em todas as travas de risco (${currentOrder.binding_limit}).`;
-          sendBtn.disabled = false;
+          vbox.innerHTML = `<strong>[PASS]</strong> Liberado para COMPRA ou VENDA (${currentOrder.binding_limit}).`;
+          setBtns(false);
         } else {
           vbox.className = "verdict-box verdict-block";
           const reasons = (currentVerdict?.reasons || []).map(r => `• ${r}`).join("<br>");
           vbox.innerHTML = `<strong>[BLOCK]</strong><br>${reasons}`;
-          sendBtn.disabled = true;
+          setBtns(true);
         }
       }
       drawChart();
@@ -998,20 +998,29 @@
 
     document.getElementById("btnTimemachine").addEventListener("click", () => runTimeMachineNow(false));
 
-    // Order confirmation modal
-    document.getElementById("btnSendOrder").addEventListener("click", () => {
-      if (!currentOrder) return;
+    // ProfitChart-style direct Buy / Sell Market buttons
+    async function triggerMarketOrder(side) {
+      document.getElementById("sideSelect").value = side;
+      await refreshPlan();
+      if (!currentOrder || !currentVerdict || currentVerdict.verdict !== "PASS") {
+        showToast("Ordem bloqueada pela gestão de risco.", "var(--red)");
+        return;
+      }
       const mode = document.getElementById("modeSelect").value.toUpperCase();
+      const ladoLabel = side === "buy" ? "COMPRA A MERCADO" : "VENDA A MERCADO";
       document.getElementById("confirmDetails").innerHTML = `
         Modo: ${mode}<br/>
         Ativo: ${currentOrder.symbol}<br/>
-        Ordem: ${currentOrder.side.toUpperCase()} ${currentOrder.qty} contrato(s)/ação(ões)<br/>
+        Ordem: <strong>${ladoLabel}</strong> (${currentOrder.qty} contrato(s)/ação(ões))<br/>
         Entrada: ${currentOrder.entry_price}<br/>
         Stop-Loss: ${currentOrder.stop_loss_price} (Perda máx: ${fmtBRL(currentOrder.max_loss_brl)})<br/>
         Take-Profit: ${currentOrder.take_profit_price} (Ganho alvo: ${fmtBRL(currentOrder.expected_profit_at_target_brl)})
       `;
       document.getElementById("confirmModal").classList.add("open");
-    });
+    }
+    document.getElementById("btnBuyMarket").addEventListener("click", () => triggerMarketOrder("buy"));
+    document.getElementById("btnSellMarket").addEventListener("click", () => triggerMarketOrder("sell"));
+
     document.getElementById("btnCancelConfirm").addEventListener("click", () =>
       document.getElementById("confirmModal").classList.remove("open")
     );
@@ -1055,6 +1064,8 @@
       document.getElementById("cfgMinRR").value = c.min_rr;
       document.getElementById("cfgMaxTrades").value = c.max_trades_per_day;
       document.getElementById("cfgMaxWin").value = c.max_contracts?.WINFUT ?? 2;
+      document.getElementById("cfgWinStart").value = c.futures_entries_from || "09:15";
+      document.getElementById("cfgWinEnd").value = c.futures_no_entries_after || "12:30";
       document.getElementById("configModal").classList.add("open");
     });
     document.getElementById("btnCloseConfig").addEventListener("click", () =>
@@ -1070,6 +1081,8 @@
           min_rr: parseFloat(document.getElementById("cfgMinRR").value),
           max_trades_per_day: parseInt(document.getElementById("cfgMaxTrades").value, 10),
           max_contracts_win: parseInt(document.getElementById("cfgMaxWin").value, 10),
+          futures_entries_from: document.getElementById("cfgWinStart").value.trim() || "09:15",
+          futures_no_entries_after: document.getElementById("cfgWinEnd").value.trim() || "12:30",
         }),
       });
       document.getElementById("configModal").classList.remove("open");

@@ -226,6 +226,8 @@ class B3DashboardApp:
             "mtf_m15_filter_enabled",
             "rvol_filter_enabled",
             "paper_unlimited_daily",
+            "futures_entries_from",
+            "futures_no_entries_after",
         ):
             if key in payload:
                 cfg[key] = payload[key]

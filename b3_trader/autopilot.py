@@ -381,9 +381,12 @@ def run_autopilot_step(
     if not trading_day:
         return {"active": True, "action": "closed", "message": f"Robô aguardando pregão ({reason})."}
 
+    entries_from = cfg.get("futures_entries_from", "09:15") if spec.asset_class == "future" else cfg.get("stocks_entries_from", "10:15")
     no_entries = cfg["futures_no_entries_after"] if spec.asset_class == "future" else cfg["stocks_no_entries_after"]
+    if dt_now.time() < parse_hhmm(entries_from):
+        return {"active": True, "action": "before_window", "message": f"Aguardando abertura da janela nobre ({entries_from}–{no_entries} BRT)."}
     if dt_now.time() > parse_hhmm(no_entries):
-        return {"active": True, "action": "after_window", "message": f"Janela de entradas encerrada ({no_entries} BRT)."}
+        return {"active": True, "action": "after_window", "message": f"Janela nobre encerrada ({entries_from}–{no_entries} BRT — evitando tarde lateral)."}
 
     sig = context.get("signal")
     if not sig:

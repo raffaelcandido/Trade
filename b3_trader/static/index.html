@@ -146,6 +146,10 @@
       <span class="brand-dot" id="connDot"></span>
       <span>B3 Day Trader</span>
       <span class="pill pill-amber" id="modeBadge">SIMULADOR</span>
+      <div style="display:inline-flex; gap:4px; margin-left:8px;">
+        <button id="tabBtnLive" class="btn-primary" style="padding:5px 10px; font-size:0.8rem;">Operação ao Vivo</button>
+        <button id="tabBtnHistory" style="padding:5px 10px; font-size:0.8rem;">Histórico &amp; Relatórios</button>
+      </div>
     </div>
     <div class="controls">
       <select id="symbolSelect">
@@ -168,6 +172,7 @@
   </header>
 
   <main class="container">
+    <div id="liveView" style="display:flex; flex-direction:column; gap:16px;">
     <!-- KPI Row -->
     <section class="kpi-grid">
       <div class="card">
@@ -395,19 +400,80 @@
 
         <div class="card">
           <div class="card-header">
-            <div class="card-title">Posições Abertas & Histórico do Dia</div>
+            <div class="card-title">Posições Abertas &amp; Hoje</div>
+            <button id="btnGoHistory" style="font-size:0.75rem; padding:4px 8px;">Ver Relatório Completo →</button>
           </div>
-          <div id="positionsWrap" style="margin-bottom:12px;"></div>
-          <div style="overflow-x:auto;">
+          <div id="positionsWrap" style="margin-bottom:10px;"></div>
+          <div style="overflow-x:auto; max-height:230px; overflow-y:auto;">
             <table class="log-table">
               <thead>
-                <tr><th>Hora</th><th>Ativo</th><th>Lado</th><th>Qtd</th><th>Preço</th><th>Status</th><th>P&L</th></tr>
+                <tr><th>Hora</th><th>Ativo</th><th>Lado</th><th>Qtd</th><th>Preço</th><th>Status</th><th>P&amp;L</th></tr>
               </thead>
               <tbody id="logBody">
                 <tr><td colspan="7" style="color:var(--muted);">Nenhuma ordem executada hoje.</td></tr>
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <!-- Dedicated History & Reports Tab -->
+    <section id="historyView" style="display:none; flex-direction:column; gap:14px;">
+      <div class="card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <strong style="font-size:0.9rem; margin-right:6px;">Período:</strong>
+          <button class="hist-filter btn-primary" data-range="day">Hoje</button>
+          <button class="hist-filter" data-range="week">Semana (7d)</button>
+          <button class="hist-filter" data-range="month">Mês</button>
+          <button class="hist-filter" data-range="year">Ano</button>
+          <button class="hist-filter" data-range="all">Tudo</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <input type="date" id="histFrom" />
+          <span style="color:var(--muted); font-size:0.82rem;">até</span>
+          <input type="date" id="histTo" />
+          <button id="btnApplyCustom" class="btn-amber">Filtrar</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="card">
+          <div class="kpi-label">Resultado do Período</div>
+          <div class="kpi-value" id="histPnl">R$ 0,00</div>
+          <div class="kpi-sub" id="histRangeLabel">Hoje</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Taxa de Acerto</div>
+          <div class="kpi-value" id="histWinRate">0%</div>
+          <div class="kpi-sub" id="histWinLoss">0 ganhos / 0 perdas</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Fator de Lucro</div>
+          <div class="kpi-value" id="histPF">--</div>
+          <div class="kpi-sub" id="histGross">Bruto: +R$ 0 / -R$ 0</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Total de Registros</div>
+          <div class="kpi-value" id="histCount">0</div>
+          <div class="kpi-sub">Operações encerradas + eventos</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Histórico Completo de Operações</div>
+        </div>
+        <div style="overflow-x:auto; max-height:460px; overflow-y:auto;">
+          <table class="log-table">
+            <thead>
+              <tr><th>Data / Hora (BRT)</th><th>Ativo</th><th>Lado</th><th>Qtd</th><th>Preço</th><th>Status</th><th>P&amp;L (R$)</th></tr>
+            </thead>
+            <tbody id="fullLogBody">
+              <tr><td colspan="7" style="color:var(--muted);">Nenhum registro no período selecionado.</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -771,14 +837,16 @@
         posWrap.innerHTML = `<div class="kpi-sub">Nenhuma posição aberta no momento.</div>`;
       }
 
-      // Log
+      // Compact today-only log on main trading screen
+      const todayStr = (data.effective_now_brt || "").slice(0, 10);
+      const todayLogs = (acct.orders_log || []).filter(o => !todayStr || (o.time_brt || "").slice(0, 10) === todayStr);
       const logBody = document.getElementById("logBody");
-      if (acct.orders_log && acct.orders_log.length) {
-        logBody.innerHTML = acct.orders_log.map(o => `
+      if (todayLogs.length) {
+        logBody.innerHTML = todayLogs.map(o => `
           <tr>
-            <td class="mono">${o.time_brt.slice(11, 19)}</td>
+            <td class="mono">${(o.time_brt || "").slice(11, 19)}</td>
             <td class="mono">${o.symbol}</td>
-            <td class="${o.side === 'buy' ? 'text-green' : 'text-red'}">${o.side.toUpperCase()}</td>
+            <td class="${o.side === 'buy' ? 'text-green' : 'text-red'}">${(o.side || "").toUpperCase()}</td>
             <td class="mono">${o.qty}</td>
             <td class="mono">${o.price}</td>
             <td>${o.status}</td>
@@ -788,6 +856,7 @@
       } else {
         logBody.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">Nenhuma ordem executada hoje.</td></tr>`;
       }
+      renderHistoryView();
 
       // Autopilot bar status & controls
       const ap = data.autopilot || {};
@@ -1088,6 +1157,147 @@
       document.getElementById("configModal").classList.remove("open");
       showToast("Configurações salvas em trader/config.json!", "var(--green)");
       await loadState(true);
+    });
+
+    // --- Tabs & Dedicated History / Reports View ---
+    let activeTab = "live";
+    let histRange = "day";
+
+    function setActiveTab(tab) {
+      activeTab = tab;
+      const liveEl = document.getElementById("liveView");
+      const histEl = document.getElementById("historyView");
+      const btnLive = document.getElementById("tabBtnLive");
+      const btnHist = document.getElementById("tabBtnHistory");
+      if (tab === "history") {
+        liveEl.style.display = "none";
+        histEl.style.display = "flex";
+        btnLive.className = "";
+        btnHist.className = "btn-primary";
+        renderHistoryView();
+      } else {
+        histEl.style.display = "none";
+        liveEl.style.display = "flex";
+        btnLive.className = "btn-primary";
+        btnHist.className = "";
+        setTimeout(drawChart, 20);
+      }
+    }
+
+    function renderHistoryView() {
+      if (!appState || !appState.account) return;
+      const allLogs = appState.account.orders_log || [];
+      const todayStr = (appState.effective_now_brt || new Date().toISOString()).slice(0, 10);
+      const refDate = new Date(todayStr + "T12:00:00");
+      const weekStart = new Date(refDate);
+      weekStart.setDate(refDate.getDate() - 6);
+      const weekStartStr = weekStart.toISOString().slice(0, 10);
+
+      const fromVal = document.getElementById("histFrom").value;
+      const toVal = document.getElementById("histTo").value;
+
+      const labelMap = {
+        day: `Hoje (${todayStr})`,
+        week: `Últimos 7 dias (${weekStartStr} a ${todayStr})`,
+        month: `Mês Atual (${todayStr.slice(0, 7)})`,
+        year: `Ano Atual (${todayStr.slice(0, 4)})`,
+        all: "Todo o Histórico",
+        custom: `Personalizado (${fromVal || "início"} até ${toVal || "hoje"})`,
+      };
+
+      const filtered = allLogs.filter(o => {
+        const d = (o.time_brt || "").slice(0, 10);
+        if (!d) return histRange === "all";
+        if (histRange === "day") return d === todayStr;
+        if (histRange === "week") return d >= weekStartStr && d <= todayStr;
+        if (histRange === "month") return d.slice(0, 7) === todayStr.slice(0, 7);
+        if (histRange === "year") return d.slice(0, 4) === todayStr.slice(0, 4);
+        if (histRange === "custom") {
+          if (fromVal && d < fromVal) return false;
+          if (toVal && d > toVal) return false;
+          return true;
+        }
+        return true;
+      });
+
+      let netPnl = 0;
+      let grossProfit = 0;
+      let grossLoss = 0;
+      let wins = 0;
+      let losses = 0;
+      let closedCount = 0;
+
+      for (const o of filtered) {
+        const pnl = Number(o.pnl_brl || 0);
+        const st = (o.status || "").toUpperCase();
+        const isClosed = pnl !== 0 || st.includes("FECHAD") || st.includes("ZERAD") || st.includes("STOP") || st.includes("ALVO") || st.includes("BREAKEVEN");
+        if (isClosed) {
+          closedCount++;
+          netPnl += pnl;
+          if (pnl > 0) { wins++; grossProfit += pnl; }
+          else if (pnl < 0) { losses++; grossLoss += Math.abs(pnl); }
+        }
+      }
+
+      const pnlEl = document.getElementById("histPnl");
+      pnlEl.textContent = `${netPnl >= 0 ? "+" : ""}${fmtBRL(netPnl)}`;
+      pnlEl.className = "kpi-value " + (netPnl >= 0 ? "text-green" : "text-red");
+      document.getElementById("histRangeLabel").textContent = labelMap[histRange] || histRange;
+
+      const winRate = closedCount ? ((wins / closedCount) * 100).toFixed(1) : "0.0";
+      document.getElementById("histWinRate").textContent = `${winRate}%`;
+      document.getElementById("histWinLoss").textContent = `${wins} ganhos / ${losses} perdas (${closedCount} fechadas)`;
+
+      const pfEl = document.getElementById("histPF");
+      if (grossLoss > 0) {
+        const pf = grossProfit / grossLoss;
+        pfEl.textContent = pf.toFixed(2);
+        pfEl.className = "kpi-value " + (pf >= 1 ? "text-green" : "text-red");
+      } else if (grossProfit > 0) {
+        pfEl.textContent = "∞";
+        pfEl.className = "kpi-value text-green";
+      } else {
+        pfEl.textContent = "--";
+        pfEl.className = "kpi-value";
+      }
+      document.getElementById("histGross").textContent = `Bruto: +${fmtBRL(grossProfit)} / -${fmtBRL(grossLoss)}`;
+      document.getElementById("histCount").textContent = String(filtered.length);
+
+      const fullBody = document.getElementById("fullLogBody");
+      if (filtered.length) {
+        fullBody.innerHTML = filtered.map(o => `
+          <tr>
+            <td class="mono">${(o.time_brt || "").replace("T", " ").slice(0, 19)}</td>
+            <td class="mono">${o.symbol}</td>
+            <td class="${o.side === 'buy' ? 'text-green' : 'text-red'}">${(o.side || "").toUpperCase()}</td>
+            <td class="mono">${o.qty}</td>
+            <td class="mono">${o.price}</td>
+            <td>${o.status}</td>
+            <td class="mono ${o.pnl_brl > 0 ? 'text-green' : (o.pnl_brl < 0 ? 'text-red' : '')}">${o.pnl_brl ? fmtBRL(o.pnl_brl) : '—'}</td>
+          </tr>
+        `).join("");
+      } else {
+        fullBody.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">Nenhum registro no período selecionado.</td></tr>`;
+      }
+    }
+
+    document.getElementById("tabBtnLive").addEventListener("click", () => setActiveTab("live"));
+    document.getElementById("tabBtnHistory").addEventListener("click", () => setActiveTab("history"));
+    document.getElementById("btnGoHistory").addEventListener("click", () => setActiveTab("history"));
+
+    document.querySelectorAll(".hist-filter").forEach(btn => {
+      btn.addEventListener("click", () => {
+        histRange = btn.dataset.range;
+        document.querySelectorAll(".hist-filter").forEach(b => b.classList.remove("btn-primary"));
+        btn.classList.add("btn-primary");
+        renderHistoryView();
+      });
+    });
+
+    document.getElementById("btnApplyCustom").addEventListener("click", () => {
+      histRange = "custom";
+      document.querySelectorAll(".hist-filter").forEach(b => b.classList.remove("btn-primary"));
+      renderHistoryView();
     });
 
     window.addEventListener("resize", drawChart);

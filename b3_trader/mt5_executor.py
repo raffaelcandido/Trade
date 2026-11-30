@@ -319,7 +319,7 @@ class BrokerBridge:
             "remaining_daily_risk_brl": round(max(0.0, daily_limit - used_risk), 2),
             "realized_pnl_brl": round(float(st["realized_pnl_brl"]), 2),
             "positions": st.get("positions", []),
-            "orders_log": st.get("orders_log", [])[:20],
+            "orders_log": st.get("orders_log", [])[:500],
         }
 
     def execute_order(

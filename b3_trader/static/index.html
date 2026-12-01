@@ -1225,17 +1225,20 @@
       let grossLoss = 0;
       let wins = 0;
       let losses = 0;
+      let breakevens = 0;
       let closedCount = 0;
 
       for (const o of filtered) {
         const pnl = Number(o.pnl_brl || 0);
         const st = (o.status || "").toUpperCase();
-        const isClosed = pnl !== 0 || st.includes("FECHAD") || st.includes("ZERAD") || st.includes("STOP") || st.includes("ALVO") || st.includes("BREAKEVEN");
+        const isBreakevenEvent = st.includes("BREAKEVEN");
+        const isClosed = !isBreakevenEvent && (pnl !== 0 || st.includes("FECHAD") || st.includes("ZERAD"));
         if (isClosed) {
           closedCount++;
           netPnl += pnl;
           if (pnl > 0) { wins++; grossProfit += pnl; }
           else if (pnl < 0) { losses++; grossLoss += Math.abs(pnl); }
+          else { breakevens++; }
         }
       }
 
@@ -1246,7 +1249,7 @@
 
       const winRate = closedCount ? ((wins / closedCount) * 100).toFixed(1) : "0.0";
       document.getElementById("histWinRate").textContent = `${winRate}%`;
-      document.getElementById("histWinLoss").textContent = `${wins} ganhos / ${losses} perdas (${closedCount} fechadas)`;
+      document.getElementById("histWinLoss").textContent = `${wins} ganho(s) / ${losses} perda(s) / ${breakevens} 0x0 (${closedCount} fechadas)`;
 
       const pfEl = document.getElementById("histPF");
       if (grossLoss > 0) {

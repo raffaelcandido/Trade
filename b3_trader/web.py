@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlparse
 
 from .autopilot import analyze_intraday_context, run_autopilot_step
+from .backtest import run_backtest
 from .budget import size_position
 from .calendar_b3 import market_status, now_brt
 from .config import load_config, save_json
@@ -309,6 +310,8 @@ def make_handler(app: B3DashboardApp) -> type[BaseHTTPRequestHandler]:
                 elif parsed.path == "/api/sim/tick":
                     sym = str(payload.get("symbol", "WINFUT"))
                     self._send_json({"ok": True, **app.bridge.advance_sim_bar(sym)})
+                elif parsed.path == "/api/backtest":
+                    self._send_json(run_backtest(payload))
                 else:
                     self._send_json({"ok": False, "error": "Rota não encontrada"}, status=HTTPStatus.NOT_FOUND)
             except Exception as exc:

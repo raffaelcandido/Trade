@@ -149,6 +149,7 @@
       <div style="display:inline-flex; gap:4px; margin-left:8px;">
         <button id="tabBtnLive" class="btn-primary" style="padding:5px 10px; font-size:0.8rem;">Operação ao Vivo</button>
         <button id="tabBtnHistory" style="padding:5px 10px; font-size:0.8rem;">Histórico &amp; Relatórios</button>
+        <button id="tabBtnBacktest" style="padding:5px 10px; font-size:0.8rem;">Laboratório Backtest</button>
       </div>
     </div>
     <div class="controls">
@@ -472,6 +473,136 @@
             </thead>
             <tbody id="fullLogBody">
               <tr><td colspan="7" style="color:var(--muted);">Nenhum registro no período selecionado.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dedicated Backtest Lab Tab (100% isolated from live robot config) -->
+    <section id="backtestView" style="display:none; flex-direction:column; gap:14px;">
+      <div class="card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <div class="card-title">Laboratório de Backtest Histórico (100% Isolado)</div>
+            <div class="kpi-sub">Teste qualquer ideia (horários, stops, alvos, travas) no passado sem alterar nenhuma regra do robô ao vivo.</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="bt-preset" data-days="30">30 dias</button>
+            <button class="bt-preset" data-days="90">90 dias</button>
+            <button class="bt-preset" data-days="180">6 meses</button>
+            <button class="bt-preset btn-primary" data-days="ytd">Ano Todo (Jan–Nov)</button>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px;">
+          <div class="field"><label>Data Inicial</label><input type="date" id="btFrom" value="2026-01-02" /></div>
+          <div class="field"><label>Data Final</label><input type="date" id="btTo" value="2026-11-30" /></div>
+          <div class="field"><label>Janela Início (BRT)</label><input type="text" id="btWinStart" value="09:15" /></div>
+          <div class="field"><label>Janela Fim (BRT)</label><input type="text" id="btWinEnd" value="12:30" /></div>
+          <div class="field">
+            <label>Regra de Stop</label>
+            <select id="btStopMode">
+              <option value="atr" selected>Dinâmico (ATR 1.5x)</option>
+              <option value="fixed">Pontos Fixos</option>
+            </select>
+          </div>
+          <div class="field"><label>Stop (pts fixo / teto)</label><input type="number" id="btStopPts" value="250" step="5" /></div>
+          <div class="field">
+            <label>Regra de Alvo</label>
+            <select id="btTargetMode">
+              <option value="rr" selected>Múltiplo R (ex: 2:1)</option>
+              <option value="fixed">Pontos Fixos</option>
+            </select>
+          </div>
+          <div class="field"><label>Alvo (R ou pts)</label><input type="number" id="btTargetVal" value="2.0" step="0.5" /></div>
+          <div class="field"><label>Contratos / Lote</label><input type="number" id="btQty" value="1" min="1" step="1" /></div>
+          <div class="field"><label>Máx. Trades/Dia</label><input type="number" id="btMaxTrades" value="3" min="1" step="1" /></div>
+          <div class="field"><label>Stop Loss Diário (R$)</label><input type="number" id="btDailyLoss" value="100" step="10" /></div>
+          <div class="field"><label>Trava Lucro Gatilho (R$)</label><input type="number" id="btLockTrigger" value="0" step="50" title="0 = desligado. Ex: 200 ativa trava de devolução após bater +R$ 200" /></div>
+          <div class="field"><label>Devolução Máx. (R$)</label><input type="number" id="btLockGiveback" value="50" step="10" /></div>
+          <div class="field"><label>Cooldown pós-TP (min)</label><input type="number" id="btCooldown" value="0" min="0" step="5" /></div>
+          <div class="field"><label>ADX Mínimo (0=off)</label><input type="number" id="btAdxMin" value="20" min="0" step="1" /></div>
+          <div class="field"><label>RVOL Mínimo (0=off)</label><input type="number" id="btRvolMin" value="1.2" min="0" step="0.1" /></div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+          <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.82rem;">
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btBreakeven" checked style="width:auto;" /> Breakeven 1R</label>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; color:var(--green);"><input type="checkbox" id="btTrail2r" style="width:auto;" /> Trailing Pós-2R (trava +1.8R e deixa correr)</label>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btM15" checked style="width:auto;" /> Confirma M15</label>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btAllowShort" checked style="width:auto;" /> Permitir Venda (Short)</label>
+          </div>
+          <button id="btnRunBacktest" class="btn-green" style="padding:9px 18px; font-size:0.9rem;">▶ Rodar Backtest Histórico</button>
+        </div>
+
+        <div id="btMetaNote" class="kpi-sub" style="margin-top:8px;">
+          Clique em <strong>Rodar Backtest Histórico</strong> para simular o robô dia a dia no histórico real do seu MT5 BTG (WIN$N / contrato ativo).
+        </div>
+      </div>
+
+      <!-- Backtest KPIs -->
+      <div class="kpi-grid">
+        <div class="card">
+          <div class="kpi-label">Resultado Líquido (Backtest)</div>
+          <div class="kpi-value" id="btNetPnl">R$ 0,00</div>
+          <div class="kpi-sub" id="btReturnSub">Capital final: R$ 1.000,00 (0%)</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Taxa de Acerto &amp; Expectativa</div>
+          <div class="kpi-value" id="btWinRate">0%</div>
+          <div class="kpi-sub" id="btWinSub">0 ganhos / 0 perdas / 0 0x0</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Fator de Lucro &amp; Payoff</div>
+          <div class="kpi-value" id="btPF">--</div>
+          <div class="kpi-sub" id="btGrossSub">Payoff: -- | Bruto: +R$ 0 / -R$ 0</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Drawdown Máximo &amp; Dias</div>
+          <div class="kpi-value text-red" id="btMaxDD">R$ 0,00</div>
+          <div class="kpi-sub" id="btDaysSub">0 dias + / 0 dias -</div>
+        </div>
+      </div>
+
+      <!-- Equity Curve + Monthly Breakdown -->
+      <div class="main-grid">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Curva de Capital (Equity Curve)</div>
+            <span class="kpi-sub" id="btSourceBadge">--</span>
+          </div>
+          <canvas id="btEquityCanvas" style="height:260px;"></canvas>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Resultado Mês a Mês</div>
+          </div>
+          <div style="overflow-x:auto; max-height:260px; overflow-y:auto;">
+            <table class="log-table">
+              <thead>
+                <tr><th>Mês</th><th>Trades</th><th>G/P/0x0</th><th>P&amp;L (R$)</th></tr>
+              </thead>
+              <tbody id="btMonthlyBody">
+                <tr><td colspan="4" style="color:var(--muted);">Rode um backtest para ver o resumo mensal.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulated Trades List -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Operações Simuladas no Backtest (mais recentes primeiro)</div>
+        </div>
+        <div style="overflow-x:auto; max-height:360px; overflow-y:auto;">
+          <table class="log-table">
+            <thead>
+              <tr><th>Entrada</th><th>Saída</th><th>Lado</th><th>Setup</th><th>Preço Ent.</th><th>Preço Saída</th><th>Pts</th><th>Motivo</th><th>P&amp;L (R$)</th></tr>
+            </thead>
+            <tbody id="btTradesBody">
+              <tr><td colspan="9" style="color:var(--muted);">Nenhuma simulação executada ainda.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1167,19 +1298,21 @@
       activeTab = tab;
       const liveEl = document.getElementById("liveView");
       const histEl = document.getElementById("historyView");
+      const btEl = document.getElementById("backtestView");
       const btnLive = document.getElementById("tabBtnLive");
       const btnHist = document.getElementById("tabBtnHistory");
+      const btnBt = document.getElementById("tabBtnBacktest");
+      liveEl.style.display = tab === "live" ? "flex" : "none";
+      histEl.style.display = tab === "history" ? "flex" : "none";
+      btEl.style.display = tab === "backtest" ? "flex" : "none";
+      btnLive.className = tab === "live" ? "btn-primary" : "";
+      btnHist.className = tab === "history" ? "btn-primary" : "";
+      btnBt.className = tab === "backtest" ? "btn-primary" : "";
       if (tab === "history") {
-        liveEl.style.display = "none";
-        histEl.style.display = "flex";
-        btnLive.className = "";
-        btnHist.className = "btn-primary";
         renderHistoryView();
+      } else if (tab === "backtest") {
+        setTimeout(() => drawEquityCurve(lastBacktestCurve), 20);
       } else {
-        histEl.style.display = "none";
-        liveEl.style.display = "flex";
-        btnLive.className = "btn-primary";
-        btnHist.className = "";
         setTimeout(drawChart, 20);
       }
     }
@@ -1286,6 +1419,7 @@
 
     document.getElementById("tabBtnLive").addEventListener("click", () => setActiveTab("live"));
     document.getElementById("tabBtnHistory").addEventListener("click", () => setActiveTab("history"));
+    document.getElementById("tabBtnBacktest").addEventListener("click", () => setActiveTab("backtest"));
     document.getElementById("btnGoHistory").addEventListener("click", () => setActiveTab("history"));
 
     document.querySelectorAll(".hist-filter").forEach(btn => {
@@ -1303,7 +1437,213 @@
       renderHistoryView();
     });
 
-    window.addEventListener("resize", drawChart);
+    // --- Backtest Lab Controller ---
+    let lastBacktestCurve = [];
+
+    document.getElementById("btTargetMode").addEventListener("change", (e) => {
+      const valEl = document.getElementById("btTargetVal");
+      if (e.target.value === "fixed") {
+        valEl.value = "500";
+        valEl.step = "5";
+      } else {
+        valEl.value = "2.0";
+        valEl.step = "0.5";
+      }
+    });
+
+    document.querySelectorAll(".bt-preset").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".bt-preset").forEach(b => b.classList.remove("btn-primary"));
+        btn.classList.add("btn-primary");
+        const todayStr = (appState?.effective_now_brt || new Date().toISOString()).slice(0, 10);
+        const ref = new Date(todayStr + "T12:00:00");
+        let fromDate = new Date(ref);
+        if (btn.dataset.days === "ytd") {
+          fromDate = new Date(`${ref.getFullYear()}-01-02T12:00:00`);
+        } else {
+          fromDate.setDate(ref.getDate() - parseInt(btn.dataset.days, 10));
+        }
+        document.getElementById("btFrom").value = fromDate.toISOString().slice(0, 10);
+        document.getElementById("btTo").value = todayStr;
+      });
+    });
+
+    function drawEquityCurve(curve) {
+      const canvas = document.getElementById("btEquityCanvas");
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 20) return;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      const W = rect.width, H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+      if (!curve || curve.length < 2) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px sans-serif";
+        ctx.fillText("Rode um backtest para visualizar a curva de capital.", 16, H / 2);
+        return;
+      }
+
+      const vals = curve.map(p => Number(p.equity));
+      const minV = Math.min(...vals);
+      const maxV = Math.max(...vals);
+      const pad = Math.max(20, (maxV - minV) * 0.12);
+      const lo = minV - pad, hi = maxV + pad;
+      const padL = 62, padR = 14, padT = 14, padB = 24;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const toX = (i) => padL + (i / Math.max(1, curve.length - 1)) * plotW;
+      const toY = (v) => padT + (1 - (v - lo) / Math.max(1e-6, hi - lo)) * plotH;
+
+      // Grid & Y labels
+      ctx.strokeStyle = "#1f2937";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px monospace";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (g / 4) * plotH;
+        const val = hi - (g / 4) * (hi - lo);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(`R$ ${val.toFixed(0)}`, 4, y + 4);
+      }
+
+      // Initial equity baseline
+      const baseY = toY(vals[0]);
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#64748b";
+      ctx.beginPath(); ctx.moveTo(padL, baseY); ctx.lineTo(W - padR, baseY); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Equity line
+      const isPositive = vals[vals.length - 1] >= vals[0];
+      ctx.strokeStyle = isPositive ? "#10b981" : "#ef4444";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      curve.forEach((p, idx) => {
+        const x = toX(idx), y = toY(Number(p.equity));
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Date labels
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(curve[0].date, padL, H - 6);
+      const lastDate = curve[curve.length - 1].date;
+      ctx.fillText(lastDate, W - padR - 68, H - 6);
+    }
+
+    async function runBacktestLab() {
+      const btn = document.getElementById("btnRunBacktest");
+      btn.disabled = true;
+      btn.textContent = "⏳ Rodando Backtest...";
+      try {
+        const tMode = document.getElementById("btTargetMode").value;
+        const tVal = parseFloat(document.getElementById("btTargetVal").value);
+        const payload = {
+          symbol: document.getElementById("symbolSelect").value,
+          mode: document.getElementById("modeSelect").value,
+          date_from: document.getElementById("btFrom").value,
+          date_to: document.getElementById("btTo").value,
+          window_start: document.getElementById("btWinStart").value.trim() || "09:15",
+          window_end: document.getElementById("btWinEnd").value.trim() || "12:30",
+          stop_mode: document.getElementById("btStopMode").value,
+          stop_points: parseFloat(document.getElementById("btStopPts").value) || 250,
+          target_mode: tMode,
+          target_rr: tMode === "rr" ? (tVal || 2.0) : 2.0,
+          target_points: tMode === "fixed" ? (tVal || 500) : 500,
+          qty: parseInt(document.getElementById("btQty").value, 10) || 1,
+          max_trades_per_day: parseInt(document.getElementById("btMaxTrades").value, 10) || 3,
+          daily_loss_limit_brl: parseFloat(document.getElementById("btDailyLoss").value) || 100,
+          daily_profit_lock_trigger_brl: parseFloat(document.getElementById("btLockTrigger").value) || 0,
+          daily_profit_lock_giveback_brl: parseFloat(document.getElementById("btLockGiveback").value) || 50,
+          cooldown_after_tp_min: parseInt(document.getElementById("btCooldown").value, 10) || 0,
+          adx_min: parseFloat(document.getElementById("btAdxMin").value) || 0,
+          rvol_min: parseFloat(document.getElementById("btRvolMin").value) || 0,
+          breakeven_1r: document.getElementById("btBreakeven").checked,
+          trailing_after_2r: document.getElementById("btTrail2r").checked,
+          m15_filter: document.getElementById("btM15").checked,
+          allow_short: document.getElementById("btAllowShort").checked,
+          initial_equity_brl: appState?.config?.account_equity_brl || 1000,
+          max_loss_per_trade_brl: appState?.config?.max_loss_per_trade_brl || 50,
+        };
+
+        const res = await api("/api/backtest", { method: "POST", body: JSON.stringify(payload) });
+        if (!res.ok) {
+          showToast(res.error || "Erro ao rodar backtest", "var(--red)");
+          return;
+        }
+        const s = res.summary;
+        document.getElementById("btSourceBadge").textContent = `${res.data_source} | ${res.sessions_count} pregões (${res.bars_count} candles 5m)`;
+        document.getElementById("btMetaNote").innerHTML = `<strong>Fonte:</strong> ${res.data_source} (${res.date_from} a ${res.date_to}) — ${res.honesty_note}`;
+
+        const netEl = document.getElementById("btNetPnl");
+        netEl.textContent = `${s.net_pnl_brl >= 0 ? "+" : ""}${fmtBRL(s.net_pnl_brl)}`;
+        netEl.className = "kpi-value " + (s.net_pnl_brl >= 0 ? "text-green" : "text-red");
+        document.getElementById("btReturnSub").textContent = `Capital final: ${fmtBRL(s.final_equity_brl)} (${s.return_pct >= 0 ? "+" : ""}${s.return_pct}%)`;
+
+        document.getElementById("btWinRate").textContent = `${s.win_rate_pct}%`;
+        document.getElementById("btWinSub").textContent = `${s.wins}G / ${s.losses}P / ${s.breakevens} 0x0 (${s.total_trades} trades | Exp: ${fmtBRL(s.expectancy_brl)}/trade)`;
+
+        const pfEl = document.getElementById("btPF");
+        pfEl.textContent = s.profit_factor >= 99 ? "∞" : s.profit_factor.toFixed(2);
+        pfEl.className = "kpi-value " + (s.profit_factor >= 1 ? "text-green" : "text-red");
+        document.getElementById("btGrossSub").textContent = `Payoff: ${s.payoff.toFixed(2)} | Bruto: +${fmtBRL(s.gross_profit_brl)} / -${fmtBRL(s.gross_loss_brl)}`;
+
+        document.getElementById("btMaxDD").textContent = `-${fmtBRL(s.max_drawdown_brl)} (-${s.max_drawdown_pct}%)`;
+        document.getElementById("btDaysSub").textContent = `${s.positive_days} dias + / ${s.negative_days} dias - / ${s.flat_days} neutros`;
+
+        lastBacktestCurve = res.equity_curve || [];
+        drawEquityCurve(lastBacktestCurve);
+
+        const mBody = document.getElementById("btMonthlyBody");
+        if (res.monthly && res.monthly.length) {
+          mBody.innerHTML = res.monthly.map(m => `
+            <tr>
+              <td class="mono">${m.month}</td>
+              <td class="mono">${m.trades}</td>
+              <td class="mono">${m.wins}/${m.losses}/${m.be}</td>
+              <td class="mono ${m.pnl_brl >= 0 ? 'text-green' : 'text-red'}">${m.pnl_brl >= 0 ? '+' : ''}${fmtBRL(m.pnl_brl)}</td>
+            </tr>
+          `).join("");
+        } else {
+          mBody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">Sem dados mensais.</td></tr>`;
+        }
+
+        const tBody = document.getElementById("btTradesBody");
+        if (res.trades && res.trades.length) {
+          tBody.innerHTML = res.trades.map(t => `
+            <tr>
+              <td class="mono">${t.entry_time}</td>
+              <td class="mono">${t.exit_time}</td>
+              <td class="${t.side === 'buy' ? 'text-green' : 'text-red'}">${t.side.toUpperCase()}</td>
+              <td>${t.strategy}</td>
+              <td class="mono">${t.entry_price}</td>
+              <td class="mono">${t.exit_price}</td>
+              <td class="mono ${t.points >= 0 ? 'text-green' : 'text-red'}">${t.points >= 0 ? '+' : ''}${t.points}</td>
+              <td>${t.reason}</td>
+              <td class="mono ${t.pnl_brl > 0 ? 'text-green' : (t.pnl_brl < 0 ? 'text-red' : '')}">${t.pnl_brl >= 0 ? '+' : ''}${fmtBRL(t.pnl_brl)}</td>
+            </tr>
+          `).join("");
+        } else {
+          tBody.innerHTML = `<tr><td colspan="9" style="color:var(--muted);">Nenhuma operação gerada com estes filtros no período.</td></tr>`;
+        }
+        showToast(`Backtest concluído: ${s.total_trades} operações simuladas!`, "var(--green)");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "▶ Rodar Backtest Histórico";
+      }
+    }
+
+    document.getElementById("btnRunBacktest").addEventListener("click", runBacktestLab);
+
+    window.addEventListener("resize", () => {
+      drawChart();
+      if (activeTab === "backtest") drawEquityCurve(lastBacktestCurve);
+    });
     (async function boot() {
       await loadState(false);
       // Always-on 2s live loop while platform is open

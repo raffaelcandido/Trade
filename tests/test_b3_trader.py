@@ -431,6 +431,42 @@ class TestWebDashboardAndExecutor(unittest.TestCase):
         sc = compute_institutional_score("buy", ctx, flow, ml_free, {**ch, "overbought": False})
         self.assertGreaterEqual(sc["score"], 90)
 
+    def test_backtest_lab_engine(self) -> None:
+        from b3_trader.backtest import run_backtest
+
+        res = run_backtest(
+            {
+                "symbol": "WINFUT",
+                "mode": "sim",
+                "date_from": "2026-01-02",
+                "date_to": "2026-03-31",
+                "window_start": "09:15",
+                "window_end": "12:30",
+                "stop_mode": "fixed",
+                "stop_points": 200,
+                "target_mode": "fixed",
+                "target_points": 500,
+                "qty": 1,
+                "max_trades_per_day": 3,
+                "daily_loss_limit_brl": 100,
+                "daily_profit_lock_trigger_brl": 200,
+                "daily_profit_lock_giveback_brl": 50,
+                "breakeven_1r": True,
+                "trailing_after_2r": True,
+                "cooldown_after_tp_min": 15,
+                "adx_min": 15,
+                "rvol_min": 1.0,
+                "m15_filter": False,
+                "allow_short": True,
+                "initial_equity_brl": 1000.0,
+            }
+        )
+        self.assertTrue(res["ok"])
+        self.assertGreater(res["sessions_count"], 40)
+        self.assertGreater(res["summary"]["total_trades"], 0)
+        self.assertGreater(len(res["monthly"]), 0)
+        self.assertGreater(len(res["equity_curve"]), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

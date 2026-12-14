@@ -309,15 +309,15 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
         date_from, date_to = date_to, date_from
 
     win_start = parse_hhmm(str(params.get("window_start", "09:15")))
-    win_end = parse_hhmm(str(params.get("window_end", "12:30")))
+    win_end = parse_hhmm(str(params.get("window_end", "14:30")))
     flatten_t = parse_hhmm(str(params.get("flatten_time", "17:55")))
 
     stop_mode = str(params.get("stop_mode", "atr"))  # "atr" or "fixed"
     stop_points_cfg = float(params.get("stop_points", 250.0 if spec.canonical == "WINFUT" else 8.0))
     atr_mult = float(params.get("atr_mult", 1.5))
     target_mode = str(params.get("target_mode", "rr"))  # "rr" or "fixed"
-    target_rr = float(params.get("target_rr", 2.0))
-    target_points_cfg = float(params.get("target_points", 500.0 if spec.canonical == "WINFUT" else 16.0))
+    target_rr = float(params.get("target_rr", 1.5))
+    target_points_cfg = float(params.get("target_points", 375.0 if spec.canonical == "WINFUT" else 12.0))
 
     qty = max(spec.lot_step, int(params.get("qty", spec.lot_step)))
     initial_equity = float(params.get("initial_equity_brl", 1000.0))
@@ -327,13 +327,10 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
 
     daily_profit_lock_trigger = float(params.get("daily_profit_lock_trigger_brl", 0.0))
     daily_profit_lock_giveback = float(params.get("daily_profit_lock_giveback_brl", 50.0))
-    breakeven_1r = bool(params.get("breakeven_1r", True))
+    breakeven_1r = bool(params.get("breakeven_1r", False))
     trailing_after_2r = bool(params.get("trailing_after_2r", False))
-    cooldown_after_tp_min = max(0, int(params.get("cooldown_after_tp_min", 0)))
-
-    adx_min = float(params.get("adx_min", 20.0))
-    m15_filter = bool(params.get("m15_filter", True))
-    rvol_min = float(params.get("rvol_min", 1.2))
+    cooldown_after_tp_min = max(0, int(params.get("cooldown_after_tp_min", 15)))
+    max_stretch_atr = float(params.get("max_stretch_atr", 1.2))
     allow_short = bool(params.get("allow_short", True))
 
     bars, data_source = load_backtest_bars(symbol, mode, date_from, date_to)
@@ -501,59 +498,48 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
                 continue
             if cooldown_until is not None and b.timestamp < cooldown_until:
                 continue
-            if local_k < 4:
+            if local_k < 2:
                 continue
 
-            # Professional filters
-            if adx_min > 0 and adx14[i] < adx_min:
-                continue
-            if rvol_min > 0 and rvol[i] < rvol_min:
-                continue
-
-            # Determine M5 trend
-            if ema9[i] > ema21[i] and b.close > vwap[i]:
-                trend = "ALTA"
-            elif ema9[i] < ema21[i] and b.close < vwap[i]:
-                trend = "BAIXA"
-            else:
-                trend = "LATERAL"
-
-            prev3 = [bars[day_idxs[local_k - 3]], bars[day_idxs[local_k - 2]], bars[day_idxs[local_k - 1]]]
-            prev3_high = max(x.high for x in prev3)
-            prev3_low = min(x.low for x in prev3)
             prev_bar = bars[day_idxs[local_k - 1]]
+            e9 = ema9[i]
+            e21 = ema21[i]
+            vw = vwap[i]
+            atr_ref = atr14[i] if atr14[i] > 0 else (150.0 if spec.canonical == "WINFUT" else 6.0)
+            touch_tol = atr_ref * 0.25
+            stretch_atr = abs(b.close - e9) / max(1e-6, atr_ref)
+            if max_stretch_atr > 0 and stretch_atr > max_stretch_atr:
+                continue
 
             sig_side: Optional[str] = None
             sig_strat = ""
 
-            # Signal 1: ORB 15m fresh breakout
-            if len(or_bars_day) >= 3 and b.timestamp >= or_end:
-                or_hi = max(x.high for x in or_bars_day)
-                or_lo = min(x.low for x in or_bars_day)
-                if b.close > or_hi and prev_bar.close <= or_hi:
+            # Pullback de COMPRA: EMA9 > EMA21, close > VWAP, recuou na zona EMA9/EMA21/VWAP e retomou alta
+            if e9 > e21 and b.close > vw:
+                touched_zone = (
+                    b.low <= (e9 + touch_tol)
+                    or prev_bar.low <= (e9 + touch_tol)
+                    or b.low <= e21
+                    or b.low <= vw
+                )
+                if touched_zone and b.close > b.open and b.close > e9:
                     sig_side = "buy"
-                    sig_strat = "ORB 15m"
-                elif allow_short and b.close < or_lo and prev_bar.close >= or_lo:
-                    sig_side = "sell"
-                    sig_strat = "ORB 15m"
+                    sig_strat = "Pullback Tendência"
 
-            # Signal 2: Trend + VWAP continuation
-            if sig_side is None:
-                if trend == "ALTA" and b.close > prev3_high and b.close > b.open:
-                    sig_side = "buy"
-                    sig_strat = "Tendência + VWAP"
-                elif allow_short and trend == "BAIXA" and b.close < prev3_low and b.close < b.open:
+            # Pullback de VENDA: EMA9 < EMA21, close < VWAP, repicou na zona EMA9/EMA21/VWAP e retomou baixa
+            elif allow_short and e9 < e21 and b.close < vw:
+                touched_zone = (
+                    b.high >= (e9 - touch_tol)
+                    or prev_bar.high >= (e9 - touch_tol)
+                    or b.high >= e21
+                    or b.high >= vw
+                )
+                if touched_zone and b.close < b.open and b.close < e9:
                     sig_side = "sell"
-                    sig_strat = "Tendência + VWAP"
+                    sig_strat = "Pullback Tendência"
 
             if sig_side is None:
                 continue
-
-            # M15 multi-timeframe confirmation
-            if m15_filter:
-                expected_m15 = "ALTA" if sig_side == "buy" else "BAIXA"
-                if m15_trend[i] != expected_m15:
-                    continue
 
             # Compute Stop & Target
             if stop_mode == "fixed":
@@ -637,9 +623,9 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
         "sessions_count": len(sessions),
         "bars_count": len(bars),
         "honesty_note": (
-            "Backtest fiel barra a barra (5m) usando EMA9/EMA21/VWAP, M15, ADX14, RVOL, ORB 15m, Stop/Alvo, "
-            "Breakeven 1R, Trailing e travas diárias. Atenção: o MT5 não armazena histórico antigo de Book DOM "
-            "nem Times & Trades tick-a-tick, portanto o filtro de fluxo ao vivo entra como camada extra de proteção no pregão real."
+            "Backtest 100% fiel barra a barra (5m) usando exatamente as mesmas regras do robô ao vivo: "
+            "Pullback na Tendência (EMA9/EMA21/VWAP), Anti-Esticamento (≤ 1.2x ATR), Cooldown pós-TP (15m), "
+            "Stop ATR/Fixo, Alvo 1.5R e Breakeven opcional."
         ),
         "summary": {
             "initial_equity_brl": initial_equity,

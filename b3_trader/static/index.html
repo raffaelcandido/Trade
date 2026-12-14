@@ -203,29 +203,18 @@
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <button id="btnToggleAutopilot" class="btn-amber">🤖 Robô Automático: DESLIGADO</button>
+          <span class="pill pill-blue">Pullback EMA9/21/VWAP • Anti-Estic. ≤1.2x ATR • Cooldown 15m • Alvo 1.5R</span>
           <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
             <input type="checkbox" id="chkDynAtr" checked style="width:auto; padding:0;" />
             Stop ATR
           </label>
           <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
-            <input type="checkbox" id="chkBreakeven" checked style="width:auto; padding:0;" />
+            <input type="checkbox" id="chkBreakeven" style="width:auto; padding:0;" />
             Breakeven 1R
           </label>
           <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
             <input type="checkbox" id="chkNewsFilter" checked style="width:auto; padding:0;" />
             Notícias ±15m
-          </label>
-          <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
-            <input type="checkbox" id="chkAdxFilter" checked style="width:auto; padding:0;" />
-            ADX &ge; 20
-          </label>
-          <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
-            <input type="checkbox" id="chkM15Filter" checked style="width:auto; padding:0;" />
-            Confirma M15
-          </label>
-          <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
-            <input type="checkbox" id="chkRvolFilter" checked style="width:auto; padding:0;" />
-            Volume &ge; 1.2x
           </label>
           <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; color:var(--amber);" title="Ignora limite diário de perda e nº de trades APENAS no modo Paper/Simulador (na Conta Real continua 100% travado)">
             <input type="checkbox" id="chkPaperUnlimited" checked style="width:auto; padding:0;" />
@@ -235,7 +224,7 @@
         <div id="newsPill" class="pill pill-green">Notícias: LIVRE</div>
       </div>
       <div style="font-size:0.82rem; color:var(--muted);" id="autopilotStatusText">
-        Analisando contexto intraday (EMA9 / EMA21 / VWAP / ATR / ADX / M15 / RVOL)...
+        Analisando Pullback na Tendência (EMA9 / EMA21 / VWAP / ATR)...
       </div>
     </section>
 
@@ -361,10 +350,11 @@
             <div class="field">
               <label>Alvo (Retorno:Risco)</label>
               <select id="targetSelect">
+                <option value="1.5R" selected>1.5R (1.5 para 1 — Padrão)</option>
+                <option value="1.8R">1.8R (1.8 para 1)</option>
                 <option value="2R">2R (2 para 1)</option>
                 <option value="2.5R">2.5R (2.5 para 1)</option>
                 <option value="3R">3R (3 para 1)</option>
-                <option value="1R">1R (testar trava 2:1)</option>
               </select>
             </div>
             <div class="field" style="grid-column: 1 / -1;">
@@ -499,7 +489,7 @@
           <div class="field"><label>Data Inicial</label><input type="date" id="btFrom" value="2026-01-02" /></div>
           <div class="field"><label>Data Final</label><input type="date" id="btTo" value="2026-11-30" /></div>
           <div class="field"><label>Janela Início (BRT)</label><input type="text" id="btWinStart" value="09:15" /></div>
-          <div class="field"><label>Janela Fim (BRT)</label><input type="text" id="btWinEnd" value="12:30" /></div>
+          <div class="field"><label>Janela Fim (BRT)</label><input type="text" id="btWinEnd" value="14:30" /></div>
           <div class="field">
             <label>Regra de Stop</label>
             <select id="btStopMode">
@@ -511,26 +501,24 @@
           <div class="field">
             <label>Regra de Alvo</label>
             <select id="btTargetMode">
-              <option value="rr" selected>Múltiplo R (ex: 2:1)</option>
+              <option value="rr" selected>Múltiplo R (ex: 1.5:1)</option>
               <option value="fixed">Pontos Fixos</option>
             </select>
           </div>
-          <div class="field"><label>Alvo (R ou pts)</label><input type="number" id="btTargetVal" value="2.0" step="0.5" /></div>
+          <div class="field"><label>Alvo (R ou pts)</label><input type="number" id="btTargetVal" value="1.5" step="0.1" /></div>
           <div class="field"><label>Contratos / Lote</label><input type="number" id="btQty" value="1" min="1" step="1" /></div>
           <div class="field"><label>Máx. Trades/Dia</label><input type="number" id="btMaxTrades" value="3" min="1" step="1" /></div>
           <div class="field"><label>Stop Loss Diário (R$)</label><input type="number" id="btDailyLoss" value="100" step="10" /></div>
           <div class="field"><label>Trava Lucro Gatilho (R$)</label><input type="number" id="btLockTrigger" value="0" step="50" title="0 = desligado. Ex: 200 ativa trava de devolução após bater +R$ 200" /></div>
           <div class="field"><label>Devolução Máx. (R$)</label><input type="number" id="btLockGiveback" value="50" step="10" /></div>
-          <div class="field"><label>Cooldown pós-TP (min)</label><input type="number" id="btCooldown" value="0" min="0" step="5" /></div>
-          <div class="field"><label>ADX Mínimo (0=off)</label><input type="number" id="btAdxMin" value="20" min="0" step="1" /></div>
-          <div class="field"><label>RVOL Mínimo (0=off)</label><input type="number" id="btRvolMin" value="1.2" min="0" step="0.1" /></div>
+          <div class="field"><label>Cooldown pós-TP (min)</label><input type="number" id="btCooldown" value="15" min="0" step="5" /></div>
+          <div class="field"><label>Anti-Esticamento (x ATR)</label><input type="number" id="btMaxStretch" value="1.2" min="0" step="0.1" title="Distância máxima da EMA9 em múltiplos do ATR (0 = desligado)" /></div>
         </div>
 
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
           <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:0.82rem;">
-            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btBreakeven" checked style="width:auto;" /> Breakeven 1R</label>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btBreakeven" style="width:auto;" /> Breakeven 1R</label>
             <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; color:var(--green);"><input type="checkbox" id="btTrail2r" style="width:auto;" /> Trailing Pós-2R (trava +1.8R e deixa correr)</label>
-            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btM15" checked style="width:auto;" /> Confirma M15</label>
             <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="btAllowShort" checked style="width:auto;" /> Permitir Venda (Short)</label>
           </div>
           <button id="btnRunBacktest" class="btn-green" style="padding:9px 18px; font-size:0.9rem;">▶ Rodar Backtest Histórico</button>
@@ -998,11 +986,8 @@
       apBtn.textContent = apEnabled ? "🤖 Robô Automático: LIGADO" : "🤖 Robô Automático: DESLIGADO";
       apBtn.className = apEnabled ? "btn-green" : "btn-amber";
       document.getElementById("chkDynAtr").checked = Boolean(data.config?.dynamic_atr_stop ?? true);
-      document.getElementById("chkBreakeven").checked = Boolean(data.config?.breakeven_at_1r ?? true);
+      document.getElementById("chkBreakeven").checked = Boolean(data.config?.breakeven_at_1r ?? false);
       document.getElementById("chkNewsFilter").checked = Boolean(data.config?.news_blackout_enabled ?? true);
-      document.getElementById("chkAdxFilter").checked = Boolean(data.config?.adx_filter_enabled ?? true);
-      document.getElementById("chkM15Filter").checked = Boolean(data.config?.mtf_m15_filter_enabled ?? true);
-      document.getElementById("chkRvolFilter").checked = Boolean(data.config?.rvol_filter_enabled ?? true);
       document.getElementById("chkPaperUnlimited").checked = Boolean(data.config?.paper_unlimited_daily ?? true);
 
       const newsPill = document.getElementById("newsPill");
@@ -1018,8 +1003,7 @@
       }
 
       document.getElementById("autopilotStatusText").innerHTML =
-        `<strong>M5:</strong> ${ctxInfo.trend || "--"} | <strong>M15:</strong> ${ctxInfo.m15_trend || "--"} | ` +
-        `<strong>ADX(14):</strong> ${ctxInfo.adx14 ?? "--"} | <strong>RVOL:</strong> ${ctxInfo.rvol ?? "--"}x | ` +
+        `<strong>Tendência:</strong> ${ctxInfo.trend || "--"} | <strong>Esticamento EMA9:</strong> ${ctxInfo.stretch_atr ?? 0}x ATR | ` +
         `<strong>VWAP:</strong> ${ctxInfo.vwap || "--"} | <strong>ATR:</strong> ${ctxInfo.atr14 || "--"} pts — ${ap.message || ""}`;
 
       // Institutional X-Ray card rendering
@@ -1155,9 +1139,6 @@
       });
     };
     bindFilter("chkNewsFilter", "news_blackout_enabled", "Filtro de Notícias (±15m)");
-    bindFilter("chkAdxFilter", "adx_filter_enabled", "Filtro ADX >= 20");
-    bindFilter("chkM15Filter", "mtf_m15_filter_enabled", "Confirmação M15");
-    bindFilter("chkRvolFilter", "rvol_filter_enabled", "Filtro Volume RVOL");
     bindFilter("chkPaperUnlimited", "paper_unlimited_daily", "Paper Livre (sem limite diário)");
 
     document.getElementById("btnAddNews").addEventListener("click", async () => {
@@ -1549,23 +1530,21 @@
           date_from: document.getElementById("btFrom").value,
           date_to: document.getElementById("btTo").value,
           window_start: document.getElementById("btWinStart").value.trim() || "09:15",
-          window_end: document.getElementById("btWinEnd").value.trim() || "12:30",
+          window_end: document.getElementById("btWinEnd").value.trim() || "14:30",
           stop_mode: document.getElementById("btStopMode").value,
           stop_points: parseFloat(document.getElementById("btStopPts").value) || 250,
           target_mode: tMode,
-          target_rr: tMode === "rr" ? (tVal || 2.0) : 2.0,
-          target_points: tMode === "fixed" ? (tVal || 500) : 500,
+          target_rr: tMode === "rr" ? (tVal || 1.5) : 1.5,
+          target_points: tMode === "fixed" ? (tVal || 375) : 375,
           qty: parseInt(document.getElementById("btQty").value, 10) || 1,
           max_trades_per_day: parseInt(document.getElementById("btMaxTrades").value, 10) || 3,
           daily_loss_limit_brl: parseFloat(document.getElementById("btDailyLoss").value) || 100,
           daily_profit_lock_trigger_brl: parseFloat(document.getElementById("btLockTrigger").value) || 0,
           daily_profit_lock_giveback_brl: parseFloat(document.getElementById("btLockGiveback").value) || 50,
           cooldown_after_tp_min: parseInt(document.getElementById("btCooldown").value, 10) || 0,
-          adx_min: parseFloat(document.getElementById("btAdxMin").value) || 0,
-          rvol_min: parseFloat(document.getElementById("btRvolMin").value) || 0,
+          max_stretch_atr: parseFloat(document.getElementById("btMaxStretch").value) || 0,
           breakeven_1r: document.getElementById("btBreakeven").checked,
           trailing_after_2r: document.getElementById("btTrail2r").checked,
-          m15_filter: document.getElementById("btM15").checked,
           allow_short: document.getElementById("btAllowShort").checked,
           initial_equity_brl: appState?.config?.account_equity_brl || 1000,
           max_loss_per_trade_brl: appState?.config?.max_loss_per_trade_brl || 50,

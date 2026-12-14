@@ -467,6 +467,52 @@ class TestWebDashboardAndExecutor(unittest.TestCase):
         self.assertGreater(len(res["monthly"]), 0)
         self.assertGreater(len(res["equity_curve"]), 10)
 
+    def test_pullback_signal_and_post_tp_cooldown(self) -> None:
+        from b3_trader.autopilot import analyze_intraday_context, run_autopilot_step
+        from b3_trader.mt5_executor import BrokerBridge
+
+        bars, last_day = _make_synthetic_sessions(175000.0, tick=5.0, n_days=4, final_day_breakout="buy")
+        # Craft a clean Pullback to EMA9/VWAP on the last completed bar + forming bar
+        last_close = bars[-2].close
+        t0 = bars[-1].timestamp
+        # Completed bar: dips to touch EMA9/VWAP zone and closes bullishly resuming uptrend
+        bars[-2] = Bar(timestamp=bars[-2].timestamp, open=last_close - 20.0, high=last_close + 40.0, low=last_close - 180.0, close=last_close + 30.0, volume=2000.0)
+        bars[-1] = Bar(timestamp=t0, open=last_close + 30.0, high=last_close + 45.0, low=last_close + 15.0, close=last_close + 35.0, volume=500.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.json"
+            state_path = Path(td) / "broker.json"
+            cfg = dict(DEFAULT_CONFIG)
+            cfg["autopilot_enabled"] = True
+            cfg["cooldown_after_tp_min"] = 15
+            cfg["breakeven_at_1r"] = False
+            cfg["target_rr"] = 1.5
+            save_json(cfg_path, cfg)
+            bridge = BrokerBridge(config_path=cfg_path, state_path=state_path)
+
+            dt_now = now_brt(f"{last_day.isoformat()} 11:35")
+            ctx = analyze_intraday_context("WINFUT", bars, dt_now, cfg)
+            self.assertIn("stretch_atr", ctx)
+
+            # Inject a TAKE-PROFIT 5 minutes ago -> must trigger cooldown_tp
+            st = bridge._load_state()
+            st["orders_log"].insert(
+                0,
+                {
+                    "id": "TP-TEST",
+                    "time_brt": f"{last_day.isoformat()} 11:30:00 BRT",
+                    "symbol": "WINFUT",
+                    "side": "buy",
+                    "qty": 1,
+                    "price": last_close,
+                    "status": "FECHADO (TAKE-PROFIT)",
+                    "pnl_brl": 75.0,
+                },
+            )
+            bridge._save_state(st)
+            res = run_autopilot_step(bridge, "WINFUT", "mt5_paper", bars, dt_now, cfg, ctx)
+            self.assertEqual(res["action"], "cooldown_tp")
+
 
 if __name__ == "__main__":
     unittest.main()

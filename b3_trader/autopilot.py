@@ -193,61 +193,66 @@ def analyze_intraday_context(
     else:
         trend = "LATERAL"
 
-    # Detect fresh intraday signal on the last completed 5m candle
-    # We use day_bars[:-1] as completed bars when the last bar is still forming
+    # Detect fresh Pullback na Tendência (EMA9 / EMA21 / VWAP) + Anti-Esticamento on last completed 5m candle
     signal: Optional[Dict[str, Any]] = None
-    completed = day_bars[:-1] if len(day_bars) >= 5 else day_bars
-    if len(completed) >= 5:
+    stretch_atr_val = 0.0
+    max_stretch_atr = float(cfg.get("pullback_max_stretch_atr", 1.2))
+    completed = day_bars[:-1] if len(day_bars) >= 4 else day_bars
+    if len(completed) >= 3 and len(ema9_series) >= 2 and len(ema21_series) >= 2:
         last_done = completed[-1]
-        prev3 = completed[-4:-1]
-        prev3_high = max(b.high for b in prev3)
-        prev3_low = min(b.low for b in prev3)
+        prev_done = completed[-2]
+        # Indicator values aligned with last completed candle
+        e9 = ema9_series[-2] if len(day_bars) >= 4 else ema9_series[-1]
+        e21 = ema21_series[-2] if len(day_bars) >= 4 else ema21_series[-1]
+        vw = vwap_series[-2] if (len(vwap_series) >= 2 and len(day_bars) >= 4) else (vwap_series[-1] if vwap_series else last_done.close)
+        atr_ref = atr14 if atr14 > 0 else (150.0 if spec.canonical == "WINFUT" else 6.0)
+        touch_tol = atr_ref * 0.25
+        stretch_atr_val = round(abs(last_done.close - e9) / max(1e-6, atr_ref), 2)
         allow_short = cfg["allow_short_futures"] if spec.asset_class == "future" else cfg["allow_short_stocks"]
 
-        # Signal 1: Fresh ORB 15m breakout (first 3 bars of the session)
-        open_dt, _ = session_bounds(today, spec.session_open, spec.session_close)
-        or_end = open_dt + timedelta(minutes=15)
-        or_bars = [b for b in completed if open_dt <= b.timestamp < or_end]
-        if len(or_bars) >= 3 and last_done.timestamp >= or_end:
-            or_hi = max(b.high for b in or_bars)
-            or_lo = min(b.low for b in or_bars)
-            # Only treat ORB as fresh if it broke on the latest completed candle
-            prev_done = completed[-2]
-            if last_done.close > or_hi and prev_done.close <= or_hi:
-                signal = {
-                    "strategy": "ORB 15m",
-                    "side": "buy",
-                    "price": last_done.close,
-                    "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
-                    "reason": f"Rompimento fresco da máxima de abertura ({or_hi}).",
-                }
-            elif allow_short and last_done.close < or_lo and prev_done.close >= or_lo:
-                signal = {
-                    "strategy": "ORB 15m",
-                    "side": "sell",
-                    "price": last_done.close,
-                    "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
-                    "reason": f"Rompimento fresco da mínima de abertura ({or_lo}).",
-                }
+        # Pullback de COMPRA: EMA9 > EMA21, fechamento > VWAP, tocou zona EMA9/EMA21/VWAP e fechou retomando alta
+        if e9 > e21 and last_done.close > vw:
+            touched_zone = (
+                last_done.low <= (e9 + touch_tol)
+                or prev_done.low <= (e9 + touch_tol)
+                or last_done.low <= e21
+                or last_done.low <= vw
+            )
+            resumed_up = last_done.close > last_done.open and last_done.close > e9
+            if touched_zone and resumed_up:
+                if stretch_atr_val <= max_stretch_atr:
+                    signal = {
+                        "strategy": "Pullback Tendência",
+                        "side": "buy",
+                        "price": last_done.close,
+                        "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
+                        "reason": (
+                            f"Pullback de ALTA na zona EMA9/EMA21/VWAP com retomada compradora "
+                            f"(esticamento {stretch_atr_val:.2f}x ATR ≤ {max_stretch_atr:.1f}x)."
+                        ),
+                    }
 
-        # Signal 2: Trend + VWAP continuation breakout (works all day long!)
-        if signal is None:
-            if trend == "ALTA" and last_done.close > prev3_high and last_done.close > last_done.open:
-                signal = {
-                    "strategy": "Tendência + VWAP",
-                    "side": "buy",
-                    "price": last_done.close,
-                    "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
-                    "reason": f"Tendência de ALTA (EMA9 > EMA21 > VWAP) com rompimento de {prev3_high}.",
-                }
-            elif allow_short and trend == "BAIXA" and last_done.close < prev3_low and last_done.close < last_done.open:
-                signal = {
-                    "strategy": "Tendência + VWAP",
-                    "side": "sell",
-                    "price": last_done.close,
-                    "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
-                    "reason": f"Tendência de BAIXA (EMA9 < EMA21 < VWAP) com perda de {prev3_low}.",
-                }
+        # Pullback de VENDA: EMA9 < EMA21, fechamento < VWAP, repicou na zona EMA9/EMA21/VWAP e fechou retomando baixa
+        elif allow_short and e9 < e21 and last_done.close < vw:
+            touched_zone = (
+                last_done.high >= (e9 - touch_tol)
+                or prev_done.high >= (e9 - touch_tol)
+                or last_done.high >= e21
+                or last_done.high >= vw
+            )
+            resumed_dn = last_done.close < last_done.open and last_done.close < e9
+            if touched_zone and resumed_dn:
+                if stretch_atr_val <= max_stretch_atr:
+                    signal = {
+                        "strategy": "Pullback Tendência",
+                        "side": "sell",
+                        "price": last_done.close,
+                        "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
+                        "reason": (
+                            f"Pullback de BAIXA na zona EMA9/EMA21/VWAP com retomada vendedora "
+                            f"(esticamento {stretch_atr_val:.2f}x ATR ≤ {max_stretch_atr:.1f}x)."
+                        ),
+                    }
 
     return {
         "trend": trend,
@@ -258,6 +263,7 @@ def analyze_intraday_context(
         "adx14": adx14,
         "m15_trend": m15_trend,
         "rvol": rvol,
+        "stretch_atr": stretch_atr_val,
         "dynamic_stop_pts": dyn_stop_pts,
         "signal": signal,
         "ema9_tail": [round(x, 2) for x in ema9_series[-45:]],
@@ -316,6 +322,28 @@ def apply_breakeven_1r(
     return event
 
 
+def _minutes_since_last_tp(st: Dict[str, Any], dt_now: datetime) -> Optional[float]:
+    """Return minutes elapsed since the most recent TAKE-PROFIT trade on the same day, if any."""
+    today_prefix = dt_now.strftime("%Y-%m-%d")
+    for item in st.get("orders_log", []):
+        status_up = str(item.get("status", "")).upper()
+        if "TAKE-PROFIT" not in status_up:
+            continue
+        ts_raw = str(item.get("time_brt", ""))
+        if not ts_raw.startswith(today_prefix):
+            continue
+        try:
+            # Formats like "2026-12-01 11:27:47 BRT" or "2026-12-01 11:27:47"
+            clean = ts_raw.replace(" BRT", "").strip()[:19]
+            tp_dt = datetime.strptime(clean, "%Y-%m-%d %H:%M:%S").replace(tzinfo=BRT)
+            delta = (dt_now - tp_dt).total_seconds() / 60.0
+            if delta >= 0:
+                return delta
+        except Exception:
+            continue
+    return None
+
+
 def run_autopilot_step(
     bridge: Any,
     symbol: str,
@@ -327,18 +355,19 @@ def run_autopilot_step(
     news_status: Optional[Dict[str, Any]] = None,
     institutional: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Run one autonomous robot evaluation cycle (Breakeven, EOD flatten, news/ADX/M15/RVOL filters, or new entry)."""
+    """Run one autonomous Pullback na Tendência robot cycle (EOD flatten, News blackout, Cooldown pós-TP, 1.5R target)."""
     spec = get_instrument(symbol)
     st = bridge._load_state()
     open_pos = [p for p in st.get("positions", []) if p["canonical"] == spec.canonical]
+    be_enabled = bool(cfg.get("breakeven_at_1r", False))
 
-    # 1. Always manage open positions (Breakeven 1R + flat_by auto-close)
+    # 1. Always manage open positions (optional Breakeven + flat_by auto-close)
     if open_pos and bars:
         be_evt = apply_breakeven_1r(
             bridge,
             symbol,
             last_price=bars[-1].close,
-            enabled=bool(cfg.get("breakeven_at_1r", True)),
+            enabled=be_enabled,
         )
         flat_str = cfg["futures_flat_by"] if spec.asset_class == "future" else cfg["stocks_flat_by"]
         if dt_now.time() >= parse_hhmm(flat_str):
@@ -346,18 +375,22 @@ def run_autopilot_step(
             return {"active": bool(cfg.get("autopilot_enabled", False)), "action": "flattened_eod", "message": f"Zeragem automática às {flat_str} BRT executada."}
         if be_evt:
             return {"active": bool(cfg.get("autopilot_enabled", False)), "action": "breakeven", "message": be_evt["message"]}
+        be_txt = ("ATIVADO" if open_pos[0].get("breakeven_moved") else "armado") if be_enabled else "DESLIGADO"
         return {
             "active": bool(cfg.get("autopilot_enabled", False)),
             "action": "managing",
-            "message": f"Monitorando operação aberta (Breakeven 1R {'ATIVADO' if open_pos[0].get('breakeven_moved') else 'armado'}).",
+            "message": f"Monitorando operação aberta (Alvo {cfg.get('target_rr', 1.5):g}R | Breakeven: {be_txt}).",
         }
 
-    # 2. If Autopilot is OFF, just report context
+    # 2. If Autopilot is OFF, just report clean Pullback context
     if not cfg.get("autopilot_enabled", False):
         return {
             "active": False,
             "action": "idle",
-            "message": f"Robô em pausa. Tendência M5: {context['trend']} | M15: {context['m15_trend']} | ADX: {context['adx14']} | Stop ATR: {context['dynamic_stop_pts']} pts.",
+            "message": (
+                f"Robô em pausa. Estratégia: Pullback na Tendência (EMA9/EMA21/VWAP) | "
+                f"Tendência: {context['trend']} | Stop ATR: {context['dynamic_stop_pts']} pts | Alvo: {cfg.get('target_rr', 1.5):g}R."
+            ),
         }
 
     # 3. Safety gate for live real-money autopilot
@@ -369,7 +402,7 @@ def run_autopilot_step(
         }
 
     # 4. News blackout filter (High Impact USD/BRL ±15m)
-    if news_status and news_status.get("blocked"):
+    if cfg.get("news_blackout_enabled", True) and news_status and news_status.get("blocked"):
         return {
             "active": True,
             "action": "blocked_news",
@@ -384,69 +417,32 @@ def run_autopilot_step(
     entries_from = cfg.get("futures_entries_from", "09:15") if spec.asset_class == "future" else cfg.get("stocks_entries_from", "10:15")
     no_entries = cfg["futures_no_entries_after"] if spec.asset_class == "future" else cfg["stocks_no_entries_after"]
     if dt_now.time() < parse_hhmm(entries_from):
-        return {"active": True, "action": "before_window", "message": f"Aguardando abertura da janela nobre ({entries_from}–{no_entries} BRT)."}
+        return {"active": True, "action": "before_window", "message": f"Aguardando abertura da janela ({entries_from}–{no_entries} BRT)."}
     if dt_now.time() > parse_hhmm(no_entries):
-        return {"active": True, "action": "after_window", "message": f"Janela nobre encerrada ({entries_from}–{no_entries} BRT — evitando tarde lateral)."}
+        return {"active": True, "action": "after_window", "message": f"Janela de entradas encerrada ({entries_from}–{no_entries} BRT)."}
+
+    # 6. Cooldown pós-Take-Profit (default 15 min)
+    cooldown_min = int(cfg.get("cooldown_after_tp_min", 15))
+    if cooldown_min > 0:
+        mins_tp = _minutes_since_last_tp(st, dt_now)
+        if mins_tp is not None and mins_tp < cooldown_min:
+            rem = max(1, int(cooldown_min - mins_tp))
+            return {
+                "active": True,
+                "action": "cooldown_tp",
+                "message": f"Cooldown pós-Take-Profit ativo: aguardando {rem} min para evitar entrada esticada.",
+            }
 
     sig = context.get("signal")
     if not sig:
         return {
             "active": True,
             "action": "scanning",
-            "message": f"Robô ativo monitorando {spec.symbol} — M5: {context['trend']} | M15: {context['m15_trend']} | ADX: {context['adx14']} | RVOL: {context['rvol']}x. Aguardando sinal.",
+            "message": (
+                f"Robô ativo (Pullback na Tendência) monitorando {spec.symbol} — "
+                f"Tendência: {context['trend']} | Esticamento: {context.get('stretch_atr', 0):.2f}x ATR. Aguardando recuo na EMA9/EMA21/VWAP."
+            ),
         }
-
-    # 6. Anti-chop professional filters: ADX(14), Multi-Timeframe M15, and RVOL
-    min_adx = float(cfg.get("min_adx", 20.0))
-    if cfg.get("adx_filter_enabled", True) and context["adx14"] < min_adx:
-        return {
-            "active": True,
-            "action": "filtered_adx",
-            "message": f"Sinal {sig['strategy']} ignorado: mercado lateral (ADX {context['adx14']:.1f} < {min_adx:.0f}).",
-        }
-
-    if cfg.get("mtf_m15_filter_enabled", True):
-        expected_m15 = "ALTA" if sig["side"] == "buy" else "BAIXA"
-        if context["m15_trend"] != expected_m15:
-            return {
-                "active": True,
-                "action": "filtered_m15",
-                "message": f"Sinal {sig['strategy']} ({sig['side'].upper()}) ignorado: M15 está em {context['m15_trend']} (precisa {expected_m15}).",
-            }
-
-    min_rvol = float(cfg.get("min_rvol", 1.2))
-    if cfg.get("rvol_filter_enabled", True) and context["rvol"] < min_rvol:
-        return {
-            "active": True,
-            "action": "filtered_rvol",
-            "message": f"Sinal {sig['strategy']} ignorado: volume fraco (RVOL {context['rvol']:.2f}x < {min_rvol:.1f}x).",
-        }
-
-    # 7. Institutional confluence filters: Milhar wall, live MT5 Order Flow, and Score >= 70
-    if institutional and cfg.get("institutional_filter_enabled", True):
-        side_score = institutional["score_buy"] if sig["side"] == "buy" else institutional["score_sell"]
-        flow = institutional.get("flow", {})
-        if cfg.get("milhar_wall_filter_enabled", True) and side_score.get("wall_blocked"):
-            return {
-                "active": True,
-                "action": "filtered_milhar",
-                "message": f"Sinal {sig['strategy']} ({sig['side'].upper()}) ignorado: colado em parede de Milhar ({institutional['milhar']['resistance_milhar'] if sig['side'] == 'buy' else institutional['milhar']['support_milhar']}).",
-            }
-        if cfg.get("flow_filter_enabled", True) and flow.get("available"):
-            opp_flow = "VENDEDOR" if sig["side"] == "buy" else "COMPRADOR"
-            if flow.get("flow_bias") == opp_flow:
-                return {
-                    "active": True,
-                    "action": "filtered_flow",
-                    "message": f"Sinal {sig['strategy']} ({sig['side'].upper()}) ignorado: fluxo institucional contrário ({opp_flow}, Delta {flow.get('delta_pct', 0):+.1f}%).",
-                }
-        min_score = int(cfg.get("min_institutional_score", 70))
-        if int(side_score.get("score", 0)) < min_score:
-            return {
-                "active": True,
-                "action": "filtered_score",
-                "message": f"Sinal {sig['strategy']} ({sig['side'].upper()}) ignorado: Score Institucional {side_score['score']}/100 abaixo do mínimo ({min_score}/100).",
-            }
 
     # Prevent duplicate entry on the same candle
     sig_key = f"{spec.canonical}:{sig['bar_time']}:{sig['side']}"
@@ -457,9 +453,9 @@ def run_autopilot_step(
             "message": f"Sinal {sig['strategy']} ({sig['side'].upper()}) já avaliado neste candle. Aguardando próximo.",
         }
 
-    # 5. Build plan with dynamic ATR stop (or 200 pts default) and 2R target
-    stop_pts = context["dynamic_stop_pts"] if cfg.get("dynamic_atr_stop", True) else 200.0
-    target_mult = max(float(cfg.get("min_rr", 2.0)), 2.0)
+    # 7. Build plan with dynamic ATR stop and 1.5R target (Breakeven OFF by default)
+    stop_pts = context["dynamic_stop_pts"] if cfg.get("dynamic_atr_stop", True) else 250.0
+    target_mult = float(cfg.get("target_rr", cfg.get("min_rr", 1.5)))
     plan = build_plan(
         symbol=spec.symbol,
         side=sig["side"],
@@ -469,22 +465,7 @@ def run_autopilot_step(
         config_path=bridge.config_path,
     )
 
-    # 6. Time Machine statistical filter (3,000 fast Monte Carlo replays)
-    try:
-        tm = run_timemachine(plan=plan, bars=bars, replays=3000, seed=42, min_sessions=10)
-        min_avg_r = float(cfg.get("autopilot_min_avg_r", 0.0))
-        if tm["avg_r"] <= min_avg_r:
-            st["last_autopilot_signal"] = sig_key
-            bridge._save_state(st)
-            return {
-                "active": True,
-                "action": "filtered_tm",
-                "message": f"Sinal {sig['strategy']} ({sig['side'].upper()}) filtrado pelo Time Machine (R médio {tm['avg_r']:+.3f}R <= {min_avg_r:.2f}R).",
-            }
-    except ValueError:
-        pass  # If <10 sessions in history, proceed using risk rules
-
-    # 7. Size + Risk check + Execute automatically
+    # 8. Size + Risk check + Execute automatically
     sized = size_position(plan, config_path=bridge.config_path)
     if sized.get("status") != "sized":
         return {"active": True, "action": "refused_budget", "message": f"Robô recusou entrada: {sized.get('reason')}"}

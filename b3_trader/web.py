@@ -180,7 +180,7 @@ class B3DashboardApp:
                 dt_now=now_brt(now_override),
                 used_daily_risk_brl=acct["used_daily_risk_brl"],
                 trades_today=acct["trades_today"],
-                ignore_daily_limits=(mode != "mt5" and bool(cfg.get("paper_unlimited_daily", True))),
+                ignore_daily_limits=(mode != "mt5" and bool(cfg.get("paper_unlimited_daily", False))),
             )
 
         return {"ok": True, "plan": plan, "budget": budget, "verdict": verdict}

@@ -309,7 +309,7 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
         date_from, date_to = date_to, date_from
 
     win_start = parse_hhmm(str(params.get("window_start", "09:15")))
-    win_end = parse_hhmm(str(params.get("window_end", "14:30")))
+    win_end = parse_hhmm(str(params.get("window_end", "13:00")))
     flatten_t = parse_hhmm(str(params.get("flatten_time", "17:55")))
 
     stop_mode = str(params.get("stop_mode", "atr"))  # "atr" or "fixed"
@@ -331,6 +331,7 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
     trailing_after_2r = bool(params.get("trailing_after_2r", False))
     cooldown_after_tp_min = max(0, int(params.get("cooldown_after_tp_min", 15)))
     max_stretch_atr = float(params.get("max_stretch_atr", 1.2))
+    min_ema_sep_atr = float(params.get("min_ema_sep_atr", 0.35))
     allow_short = bool(params.get("allow_short", True))
 
     bars, data_source = load_backtest_bars(symbol, mode, date_from, date_to)
@@ -498,24 +499,28 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
                 continue
             if cooldown_until is not None and b.timestamp < cooldown_until:
                 continue
-            if local_k < 2:
+            if local_k < 3 or i < 3:
                 continue
 
             prev_bar = bars[day_idxs[local_k - 1]]
             e9 = ema9[i]
             e21 = ema21[i]
+            e21_prev3 = ema21[i - 3]
             vw = vwap[i]
             atr_ref = atr14[i] if atr14[i] > 0 else (150.0 if spec.canonical == "WINFUT" else 6.0)
             touch_tol = atr_ref * 0.25
             stretch_atr = abs(b.close - e9) / max(1e-6, atr_ref)
+            ema_sep_atr = abs(e9 - e21) / max(1e-6, atr_ref)
             if max_stretch_atr > 0 and stretch_atr > max_stretch_atr:
+                continue
+            if min_ema_sep_atr > 0 and ema_sep_atr < min_ema_sep_atr:
                 continue
 
             sig_side: Optional[str] = None
             sig_strat = ""
 
-            # Pullback de COMPRA: EMA9 > EMA21, close > VWAP, recuou na zona EMA9/EMA21/VWAP e retomou alta
-            if e9 > e21 and b.close > vw:
+            # Pullback de COMPRA: EMA9 > EMA21, EMA21 subindo, close > VWAP, recuou na zona e retomou alta
+            if e9 > e21 and e21 > e21_prev3 and b.close > vw:
                 touched_zone = (
                     b.low <= (e9 + touch_tol)
                     or prev_bar.low <= (e9 + touch_tol)
@@ -526,8 +531,8 @@ def run_backtest(params: Dict[str, Any]) -> Dict[str, Any]:
                     sig_side = "buy"
                     sig_strat = "Pullback Tendência"
 
-            # Pullback de VENDA: EMA9 < EMA21, close < VWAP, repicou na zona EMA9/EMA21/VWAP e retomou baixa
-            elif allow_short and e9 < e21 and b.close < vw:
+            # Pullback de VENDA: EMA9 < EMA21, EMA21 caindo, close < VWAP, repicou na zona e retomou baixa
+            elif allow_short and e9 < e21 and e21 < e21_prev3 and b.close < vw:
                 touched_zone = (
                     b.high >= (e9 - touch_tol)
                     or prev_bar.high >= (e9 - touch_tol)

@@ -193,64 +193,69 @@ def analyze_intraday_context(
     else:
         trend = "LATERAL"
 
-    # Detect fresh Pullback na Tendência (EMA9 / EMA21 / VWAP) + Anti-Esticamento on last completed 5m candle
+    # Detect fresh Pullback na Tendência (EMA9 / EMA21 / VWAP) + Anti-Lateralidade + Anti-Esticamento
     signal: Optional[Dict[str, Any]] = None
     stretch_atr_val = 0.0
+    ema_sep_atr_val = 0.0
     max_stretch_atr = float(cfg.get("pullback_max_stretch_atr", 1.2))
+    min_ema_sep_atr = float(cfg.get("pullback_min_ema_sep_atr", 0.35))
     completed = day_bars[:-1] if len(day_bars) >= 4 else day_bars
-    if len(completed) >= 3 and len(ema9_series) >= 2 and len(ema21_series) >= 2:
+    if len(completed) >= 3 and len(ema9_series) >= 5 and len(ema21_series) >= 5:
         last_done = completed[-1]
         prev_done = completed[-2]
         # Indicator values aligned with last completed candle
-        e9 = ema9_series[-2] if len(day_bars) >= 4 else ema9_series[-1]
-        e21 = ema21_series[-2] if len(day_bars) >= 4 else ema21_series[-1]
+        idx_done = -2 if len(day_bars) >= 4 else -1
+        e9 = ema9_series[idx_done]
+        e21 = ema21_series[idx_done]
+        e21_prev3 = ema21_series[idx_done - 3]
         vw = vwap_series[-2] if (len(vwap_series) >= 2 and len(day_bars) >= 4) else (vwap_series[-1] if vwap_series else last_done.close)
         atr_ref = atr14 if atr14 > 0 else (150.0 if spec.canonical == "WINFUT" else 6.0)
         touch_tol = atr_ref * 0.25
         stretch_atr_val = round(abs(last_done.close - e9) / max(1e-6, atr_ref), 2)
+        ema_sep_atr_val = round(abs(e9 - e21) / max(1e-6, atr_ref), 2)
         allow_short = cfg["allow_short_futures"] if spec.asset_class == "future" else cfg["allow_short_stocks"]
 
-        # Pullback de COMPRA: EMA9 > EMA21, fechamento > VWAP, tocou zona EMA9/EMA21/VWAP e fechou retomando alta
-        if e9 > e21 and last_done.close > vw:
-            touched_zone = (
-                last_done.low <= (e9 + touch_tol)
-                or prev_done.low <= (e9 + touch_tol)
-                or last_done.low <= e21
-                or last_done.low <= vw
-            )
-            resumed_up = last_done.close > last_done.open and last_done.close > e9
-            if touched_zone and resumed_up:
-                if stretch_atr_val <= max_stretch_atr:
+        # Anti-Lateralidade: médias precisam estar realmente abertas (não emboladas na horizontal)
+        if ema_sep_atr_val >= min_ema_sep_atr:
+            # Pullback de COMPRA: EMA9 > EMA21, EMA21 subindo, fechamento > VWAP, recuou na zona e retomou alta
+            if e9 > e21 and e21 > e21_prev3 and last_done.close > vw:
+                touched_zone = (
+                    last_done.low <= (e9 + touch_tol)
+                    or prev_done.low <= (e9 + touch_tol)
+                    or last_done.low <= e21
+                    or last_done.low <= vw
+                )
+                resumed_up = last_done.close > last_done.open and last_done.close > e9
+                if touched_zone and resumed_up and stretch_atr_val <= max_stretch_atr:
                     signal = {
                         "strategy": "Pullback Tendência",
                         "side": "buy",
                         "price": last_done.close,
                         "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
                         "reason": (
-                            f"Pullback de ALTA na zona EMA9/EMA21/VWAP com retomada compradora "
-                            f"(esticamento {stretch_atr_val:.2f}x ATR ≤ {max_stretch_atr:.1f}x)."
+                            f"Pullback de ALTA na zona EMA9/EMA21/VWAP com médias abertas "
+                            f"(sep {ema_sep_atr_val:.2f}x ATR, esticamento {stretch_atr_val:.2f}x ATR)."
                         ),
                     }
 
-        # Pullback de VENDA: EMA9 < EMA21, fechamento < VWAP, repicou na zona EMA9/EMA21/VWAP e fechou retomando baixa
-        elif allow_short and e9 < e21 and last_done.close < vw:
-            touched_zone = (
-                last_done.high >= (e9 - touch_tol)
-                or prev_done.high >= (e9 - touch_tol)
-                or last_done.high >= e21
-                or last_done.high >= vw
-            )
-            resumed_dn = last_done.close < last_done.open and last_done.close < e9
-            if touched_zone and resumed_dn:
-                if stretch_atr_val <= max_stretch_atr:
+            # Pullback de VENDA: EMA9 < EMA21, EMA21 caindo, fechamento < VWAP, repicou na zona e retomou baixa
+            elif allow_short and e9 < e21 and e21 < e21_prev3 and last_done.close < vw:
+                touched_zone = (
+                    last_done.high >= (e9 - touch_tol)
+                    or prev_done.high >= (e9 - touch_tol)
+                    or last_done.high >= e21
+                    or last_done.high >= vw
+                )
+                resumed_dn = last_done.close < last_done.open and last_done.close < e9
+                if touched_zone and resumed_dn and stretch_atr_val <= max_stretch_atr:
                     signal = {
                         "strategy": "Pullback Tendência",
                         "side": "sell",
                         "price": last_done.close,
                         "bar_time": last_done.timestamp.strftime("%Y-%m-%d %H:%M"),
                         "reason": (
-                            f"Pullback de BAIXA na zona EMA9/EMA21/VWAP com retomada vendedora "
-                            f"(esticamento {stretch_atr_val:.2f}x ATR ≤ {max_stretch_atr:.1f}x)."
+                            f"Pullback de BAIXA na zona EMA9/EMA21/VWAP com médias abertas "
+                            f"(sep {ema_sep_atr_val:.2f}x ATR, esticamento {stretch_atr_val:.2f}x ATR)."
                         ),
                     }
 
@@ -264,6 +269,7 @@ def analyze_intraday_context(
         "m15_trend": m15_trend,
         "rvol": rvol,
         "stretch_atr": stretch_atr_val,
+        "ema_sep_atr": ema_sep_atr_val,
         "dynamic_stop_pts": dyn_stop_pts,
         "signal": signal,
         "ema9_tail": [round(x, 2) for x in ema9_series[-45:]],
@@ -477,7 +483,7 @@ def run_autopilot_step(
         dt_now=dt_now,
         used_daily_risk_brl=bridge.effective_daily_risk_brl(st),
         trades_today=int(st["trades_today"]),
-        ignore_daily_limits=(mode != "mt5" and bool(cfg.get("paper_unlimited_daily", True))),
+        ignore_daily_limits=(mode != "mt5" and bool(cfg.get("paper_unlimited_daily", False))),
     )
     if verdict["verdict"] != "PASS":
         return {"active": True, "action": "blocked_risk", "message": "Robô bloqueado pelo risco: " + " | ".join(verdict["reasons"])}

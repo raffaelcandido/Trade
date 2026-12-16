@@ -203,7 +203,7 @@
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <button id="btnToggleAutopilot" class="btn-amber">🤖 Robô Automático: DESLIGADO</button>
-          <span class="pill pill-blue">Pullback EMA9/21/VWAP • Anti-Estic. ≤1.2x ATR • Cooldown 15m • Alvo 1.5R</span>
+          <span class="pill pill-blue">Pullback EMA9/21/VWAP • Anti-Lateral (EMA21 inclinada) • Cooldown 15m • Alvo 1.5R</span>
           <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
             <input type="checkbox" id="chkDynAtr" checked style="width:auto; padding:0;" />
             Stop ATR
@@ -216,9 +216,9 @@
             <input type="checkbox" id="chkNewsFilter" checked style="width:auto; padding:0;" />
             Notícias ±15m
           </label>
-          <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; color:var(--amber);" title="Ignora limite diário de perda e nº de trades APENAS no modo Paper/Simulador (na Conta Real continua 100% travado)">
-            <input type="checkbox" id="chkPaperUnlimited" checked style="width:auto; padding:0;" />
-            Paper Livre (sem limite diário)
+          <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; color:var(--amber);" title="DESMARCADO (recomendado): respeita -R$ 100/dia e máx. 3 trades/dia também no Paper">
+            <input type="checkbox" id="chkPaperUnlimited" style="width:auto; padding:0;" />
+            Paper Livre (ignorar limite diário)
           </label>
         </div>
         <div id="newsPill" class="pill pill-green">Notícias: LIVRE</div>
@@ -489,7 +489,7 @@
           <div class="field"><label>Data Inicial</label><input type="date" id="btFrom" value="2026-01-02" /></div>
           <div class="field"><label>Data Final</label><input type="date" id="btTo" value="2026-11-30" /></div>
           <div class="field"><label>Janela Início (BRT)</label><input type="text" id="btWinStart" value="09:15" /></div>
-          <div class="field"><label>Janela Fim (BRT)</label><input type="text" id="btWinEnd" value="14:30" /></div>
+          <div class="field"><label>Janela Fim (BRT)</label><input type="text" id="btWinEnd" value="13:00" /></div>
           <div class="field">
             <label>Regra de Stop</label>
             <select id="btStopMode">
@@ -988,7 +988,7 @@
       document.getElementById("chkDynAtr").checked = Boolean(data.config?.dynamic_atr_stop ?? true);
       document.getElementById("chkBreakeven").checked = Boolean(data.config?.breakeven_at_1r ?? false);
       document.getElementById("chkNewsFilter").checked = Boolean(data.config?.news_blackout_enabled ?? true);
-      document.getElementById("chkPaperUnlimited").checked = Boolean(data.config?.paper_unlimited_daily ?? true);
+      document.getElementById("chkPaperUnlimited").checked = Boolean(data.config?.paper_unlimited_daily ?? false);
 
       const newsPill = document.getElementById("newsPill");
       if (news.blocked) {
@@ -1003,8 +1003,8 @@
       }
 
       document.getElementById("autopilotStatusText").innerHTML =
-        `<strong>Tendência:</strong> ${ctxInfo.trend || "--"} | <strong>Esticamento EMA9:</strong> ${ctxInfo.stretch_atr ?? 0}x ATR | ` +
-        `<strong>VWAP:</strong> ${ctxInfo.vwap || "--"} | <strong>ATR:</strong> ${ctxInfo.atr14 || "--"} pts — ${ap.message || ""}`;
+        `<strong>Tendência:</strong> ${ctxInfo.trend || "--"} | <strong>Abertura Médias:</strong> ${ctxInfo.ema_sep_atr ?? 0}x ATR (mín 0.35x) | ` +
+        `<strong>Esticamento EMA9:</strong> ${ctxInfo.stretch_atr ?? 0}x ATR | <strong>VWAP:</strong> ${ctxInfo.vwap || "--"} — ${ap.message || ""}`;
 
       // Institutional X-Ray card rendering
       const inst = data.institutional || {};

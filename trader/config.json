@@ -10,7 +10,9 @@
   "min_rr": 1.5,
   "target_rr": 1.5,
   "breakeven_at_1r": false,
+  "paper_unlimited_daily": false,
   "pullback_max_stretch_atr": 1.2,
+  "pullback_min_ema_sep_atr": 0.35,
   "cooldown_after_tp_min": 15,
   "max_contracts": {
     "WINFUT": 2,
@@ -28,7 +30,7 @@
   "allow_short_futures": true,
   "allow_short_stocks": false,
   "futures_entries_from": "09:15",
-  "futures_no_entries_after": "14:30",
+  "futures_no_entries_after": "13:00",
   "futures_flat_by": "17:55",
   "stocks_no_entries_after": "16:45",
   "stocks_flat_by": "17:45",

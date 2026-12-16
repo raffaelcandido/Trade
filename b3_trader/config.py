@@ -32,7 +32,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "allow_short_futures": True,
     "allow_short_stocks": False,
     "futures_entries_from": "09:15",
-    "futures_no_entries_after": "14:30",
+    "futures_no_entries_after": "13:00",
     "futures_flat_by": "17:55",
     "stocks_no_entries_after": "16:45",
     "stocks_flat_by": "17:45",
@@ -44,6 +44,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "breakeven_at_1r": False,
     "target_rr": 1.5,
     "pullback_max_stretch_atr": 1.2,
+    "pullback_min_ema_sep_atr": 0.35,
     "cooldown_after_tp_min": 15,
     "autopilot_min_avg_r": 0.0,
     "allow_live_autopilot": False,
@@ -59,7 +60,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "min_institutional_score": 70,
     "milhar_wall_filter_enabled": False,
     "flow_filter_enabled": False,
-    "paper_unlimited_daily": True,
+    "paper_unlimited_daily": False,
 }
 
 
